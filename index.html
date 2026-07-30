@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Reportes - Contenidos de Coloquio</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <style>
+        @media print { .page-break { page-break-after: always; } }
+        .student-report { background: white; padding: 20px; width: 100%; box-sizing: border-box; font-family: sans-serif; }
+        .logo-display { width: 100px; height: auto; }
+        .no-print { display: block; }
+        .is-pdf .no-print { display: none !important; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 md:p-8">
+    <div class="max-w-4xl mx-auto">
+        <header class="mb-8 text-center bg-white p-6 rounded-xl shadow-sm">
+            <h1 class="text-3xl font-bold text-gray-800">Generador de Reportes</h1>
+            <p class="text-gray-600">Contenidos de Coloquio</p>
+        </header>
+
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 mb-8 space-y-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">1. Seleccionar Logo del Colegio (Solo una vez):</label>
+                <input type="file" id="logoUpload" accept="image/*" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-gray-600 file:text-white hover:file:bg-gray-700 cursor-pointer">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">2. Subir archivo formato excel de los contenidos de Coloquio:</label>
+                <input type="file" id="upload" accept=".xlsx, .xls" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer">
+            </div>
+        </div>
+
+        <div id="controls" class="hidden mb-6 flex justify-center gap-4">
+            <button onclick="downloadAllZip()" class="bg-green-600 text-white px-6 py-2 rounded-lg shadow-lg hover:bg-green-700 font-bold">Descargar todos en ZIP</button>
+            <button onclick="resetApp()" class="bg-gray-600 text-white px-6 py-2 rounded-lg shadow-lg hover:bg-gray-700 font-bold">Cargar otro archivo</button>
+        </div>
+
+        <div id="results" class="space-y-6"></div>
+    </div>
+
+    <script>
+        let logoDataUrl = "";
+        document.getElementById('logoUpload').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onload = e => logoDataUrl = e.target.result;
+            reader.readAsDataURL(file);
+        });
+
+        function resetApp() {
+            document.getElementById('results').innerHTML = '';
+            document.getElementById('controls').classList.add('hidden');
+            document.getElementById('upload').value = '';
+        }
+
+        function formatD(val) {
+            if (!val || val === '-') return '-';
+            if (val instanceof Date) return val.toLocaleDateString('es-AR');
+            if (typeof val === 'number') return new Date((val - 25569) * 86400 * 1000).toLocaleDateString('es-AR');
+            return val;
+        }
+
+        document.getElementById('upload').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                processWorkbook(XLSX.read(data, {type: 'array'}));
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        function processWorkbook(workbook) {
+            const resultsContainer = document.getElementById('results');
+            resultsContainer.innerHTML = '';
+            document.getElementById('controls').classList.remove('hidden');
+            const students = {};
+
+            workbook.SheetNames.forEach(sheetName => {
+                const sheet = workbook.Sheets[sheetName];
+                const json = XLSX.utils.sheet_to_json(sheet, {header: 1});
+                
+                const docente = json[0] ? json[0][2] : '-';
+                const curso = json[0] ? json[0][3] : '-';
+                const fechaColoquio = formatD(json[0] ? json[0][5] : '-');
+                const horaColoquio = json[1] ? (json[1][5] ? json[1][5] : '-') : '-';
+
+                json.slice(15).forEach(row => {
+                    const dni = row[1];
+                    const studentName = row[2];
+                    const content = row[3];
+                    const fecha = formatD(row[4]);
+
+                    if (dni && content) {
+                        if (!students[dni]) students[dni] = { name: studentName, curso: curso, items: [] };
+                        students[dni].items.push({ subject: sheetName, docente, content, fecha: fecha || '-', hora: horaColoquio, fechaColoquio });
+                    }
+                });
+            });
+
+            Object.keys(students).forEach((dni) => {
+                const s = students[dni];
+                const card = document.createElement('div');
+                card.id = `report-${dni}`;
+                card.className = 'student-report border border-gray-300 rounded-lg shadow-sm mb-6';
+                card.innerHTML = `
+                    <div class="flex items-center gap-4 mb-4 border-b pb-2">
+                        ${logoDataUrl ? `<img src="${logoDataUrl}" class="logo-display">` : ''}
+                        <div class="text-left flex-1">
+                            <h1 class="text-lg font-bold">Colegio San José</h1>
+                            <p class="text-xs text-gray-600">Independencia 302</p>
+                            <h2 class="text-sm font-bold text-gray-800 mt-1">Contenidos pendientes para Coloquio 2026</h2>
+                        </div>
+                    </div>
+                    <div class="mb-4 bg-gray-50 p-2 rounded text-sm">
+                        <p><strong>Estudiante:</strong> <span class="student-name">${s.name}</span> | <strong>DNI:</strong> ${dni} | <strong>Curso:</strong> ${s.curso}</p>
+                    </div>
+                    <div class="space-y-3">
+                        ${s.items.map(i => `
+                            <div class="p-2 border-l-4 border-blue-600 bg-white shadow-sm text-sm">
+                                <p class="font-bold">${i.subject} <span class="font-normal text-xs italic">| Docente: ${i.docente}</span></p>
+                                <div class="mt-1"><strong>Contenido:</strong> ${i.content}</div>
+                                <div class="text-xs mt-1 text-gray-600"><strong>Fecha:</strong> ${i.fechaColoquio || '-'} | <strong>Hora:</strong> ${i.hora || '-'}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <div class="mt-6 pt-2 border-t text-[10px] text-gray-400 text-right">
+                        Reporte generado el ${new Date().toLocaleDateString('es-AR')}
+                    </div>
+                    <div class="mt-4 text-center no-print">
+                        <button onclick="downloadSinglePdf('${dni}')" class="bg-blue-600 text-white px-4 py-1 rounded text-sm font-bold">Descargar este PDF</button>
+                    </div>
+                `;
+                resultsContainer.appendChild(card);
+            });
+        }
+
+        async function downloadSinglePdf(dni) {
+            const element = document.getElementById(`report-${dni}`);
+            element.classList.add('is-pdf');
+            const name = element.querySelector('.student-name').innerText.trim();
+            const opt = { margin: 0.5, filename: `Reporte_${name.replace(/\s+/g, '_')}.pdf`, html2canvas: { scale: 2 }, jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' } };
+            await html2pdf().set(opt).from(element).save();
+            element.classList.remove('is-pdf');
+        }
+
+        async function downloadAllZip() {
+            const zip = new JSZip();
+            const reports = document.querySelectorAll('.student-report');
+            for (let report of reports) {
+                report.classList.add('is-pdf');
+                const name = report.querySelector('.student-name').innerText.trim();
+                const blob = await html2pdf().set({ margin: 0.5, html2canvas: { scale: 2 }, jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' } }).from(report).output('blob');
+                zip.file(`Reporte_${name.replace(/\s+/g, '_')}.pdf`, blob);
+                report.classList.remove('is-pdf');
+            }
+            zip.generateAsync({type:"blob"}).then(c => saveAs(c, "Reportes_Coloquio.zip"));
+        }
+    </script>
+</body>
+</html>

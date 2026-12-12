@@ -58,11 +58,10 @@
             document.getElementById('upload').value = '';
         }
 
-        function formatD(val) {
-            if (!val || val === '-') return '-';
-            if (val instanceof Date) return val.toLocaleDateString('es-AR');
-            if (typeof val === 'number') return new Date((val - 25569) * 86400 * 1000).toLocaleDateString('es-AR');
-            return val;
+        function formatText(val) {
+            if (val === undefined || val === null) return '-';
+            const texto = String(val).trim();
+            return texto === '' ? '-' : texto;
         }
 
         document.getElementById('upload').addEventListener('change', function(e) {
@@ -84,22 +83,30 @@
 
             workbook.SheetNames.forEach(sheetName => {
                 const sheet = workbook.Sheets[sheetName];
-                const json = XLSX.utils.sheet_to_json(sheet, {header: 1});
+                // raw: false lee exactamente el texto visible de cada celda sin convertir fechas ni horas
+                const json = XLSX.utils.sheet_to_json(sheet, {header: 1, raw: false});
                 
-                const docente = json[0] ? json[0][2] : '-';
-                const curso = json[0] ? json[0][3] : '-';
-                const fechaColoquio = formatD(json[0] ? json[0][5] : '-');
-                const horaColoquio = json[1] ? (json[1][5] ? json[1][5] : '-') : '-';
+                const docente = formatText(json[0] ? json[0][2] : '-');
+                const curso = formatText(json[0] ? json[0][3] : '-');
+                const fechaColoquio = formatText(json[0] ? json[0][5] : '-');
+                const horaColoquio = formatText(json[1] ? json[1][5] : '-');
 
                 json.slice(15).forEach(row => {
                     const dni = row[1];
                     const studentName = row[2];
                     const content = row[3];
-                    const fecha = formatD(row[4]);
+                    const fecha = formatText(row[4]);
 
                     if (dni && content) {
                         if (!students[dni]) students[dni] = { name: studentName, curso: curso, items: [] };
-                        students[dni].items.push({ subject: sheetName, docente, content, fecha: fecha || '-', hora: horaColoquio, fechaColoquio });
+                        students[dni].items.push({ 
+                            subject: sheetName, 
+                            docente, 
+                            content, 
+                            fecha, 
+                            hora: horaColoquio, 
+                            fechaColoquio 
+                        });
                     }
                 });
             });
@@ -126,7 +133,7 @@
                             <div class="p-2 border-l-4 border-blue-600 bg-white shadow-sm text-sm">
                                 <p class="font-bold">${i.subject} <span class="font-normal text-xs italic">| Docente: ${i.docente}</span></p>
                                 <div class="mt-1"><strong>Contenido:</strong> ${i.content}</div>
-                                <div class="text-xs mt-1 text-gray-600"><strong>Fecha:</strong> ${i.fechaColoquio || '-'} | <strong>Hora:</strong> ${i.hora || '-'}</div>
+                                <div class="text-xs mt-1 text-gray-600"><strong>Fecha:</strong> ${i.fechaColoquio} | <strong>Hora:</strong> ${i.hora}</div>
                             </div>
                         `).join('')}
                     </div>
